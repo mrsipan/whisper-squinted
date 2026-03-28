@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Real‑time Whisper Transcription with Squint</title>
+  <script async src="https://ga.jspm.io/npm:es-module-shims@2.6.2/dist/es-module-shims.js"
+    crossorigin="anonymous"></script>
+  <script type="importmap">
+      {
+        "imports": {
+          "squint-cljs": "https://unpkg.com/squint-cljs@0.6.88/index.js",
+          "squint-cljs/core.js": "./src/squint/core.js",
+          "squint-cljs/string.js": "./src/squint/string.js",
+          "squint-cljs/src/squint/string.js": "./src/squint/string.js",
+          "squint-cljs/src/squint/set.js": "./src/squint/set.js",
+          "squint-cljs/src/squint/html.js": "./src/squint/html.js",
+          "squint-cljs/src/squint/math.js": "./src/squint/math.js",
+          "@codemirror/language": "https://ga.jspm.io/npm:@codemirror/language@6.10.0/dist/index.js",
+          "@codemirror/lang-javascript": "https://ga.jspm.io/npm:@codemirror/lang-javascript@6.2.1/dist/index.js",
+          "@codemirror/state": "https://ga.jspm.io/npm:@codemirror/state@6.4.0/dist/index.js",
+          "@codemirror/view": "https://ga.jspm.io/npm:@codemirror/view@6.23.0/dist/index.js",
+          "@codemirror/commands": "https://ga.jspm.io/npm:@codemirror/commands@6.3.0/dist/index.js",
+          "@codemirror/autocomplete": "https://ga.jspm.io/npm:@codemirror/autocomplete@6.11.1/dist/index.js",
+          "@lezer/highlight": "https://ga.jspm.io/npm:@lezer/highlight@1.1.6/dist/index.js",
+          "@lezer/common": "https://ga.jspm.io/npm:@lezer/common@1.2.0/dist/index.js",
+          "@lezer/javascript": "https://ga.jspm.io/npm:@lezer/javascript@1.4.12/dist/index.js",
+          "@nextjournal/lezer-clojure": "https://ga.jspm.io/npm:@nextjournal/lezer-clojure@1.0.0/dist/index.es.js",
+          "@nextjournal/clojure-mode": "https://unpkg.com/@nextjournal/clojure-mode@0.3.1/dist/nextjournal/clojure_mode.mjs",
+          "@nextjournal/clojure-mode/extensions/eval-region": "https://unpkg.com/@nextjournal/clojure-mode@0.3.1/dist/nextjournal/clojure_mode/extensions/eval_region.mjs",
+          "react": "https://esm.sh/react@18.2.0",
+          "react/jsx-runtime": "https://esm.sh/react@18.2.0/jsx-runtime",
+          "react/jsx-dev-runtime": "https://esm.sh/react@18.2.0/jsx-dev-runtime",
+          "react-dom": "https://esm.sh/react-dom@18.2.0",
+          "@lezer/lr": "https://ga.jspm.io/npm:@lezer/lr@1.3.13/dist/index.js",
+          "@lezer/markdown": "https://ga.jspm.io/npm:@lezer/markdown@1.1.0/dist/index.js",
+          "style-mod": "https://ga.jspm.io/npm:style-mod@4.1.0/src/style-mod.js",
+          "w3c-keyname": "https://ga.jspm.io/npm:w3c-keyname@2.2.8/index.js",
+          "react-inspector": "https://esm.sh/react-inspector"
+        }
+      }
+    </script>
+
+
+    <style>
+        body { font-family: sans-serif; margin: 2rem; max-width: 800px; }
+        button { font-size: 1rem; margin: 0.5rem 0.5rem 0.5rem 0; padding: 0.5rem 1rem; }
+        select, input { margin: 0.5rem 0; padding: 0.3rem; }
+        #transcript {
+            width: 100%;
+            height: 300px;
+            border: 1px solid #ccc;
+            margin-top: 1rem;
+            padding: 0.5rem;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            font-family: monospace;
+            background: #f9f9f9;
+        }
+        .status { font-weight: bold; margin: 0.5rem 0; }
+    </style>
+</head>
+<body>
+    <h1>Live Whisper Transcription (Whisper.cpp WebAssembly)</h1>
+    <div>
+        <label>Model:
+            <select id="modelSelect">
+                <option value="tiny.en">tiny.en</option>
+                <option value="base.en" selected>base.en</option>
+                <option value="small.en">small.en</option>
+                <option value="tiny">tiny (multilingual)</option>
+                <option value="base">base (multilingual)</option>
+            </select>
+        </label>
+        <label>Language (leave empty for auto‑detect):
+            <input type="text" id="language" placeholder="en, fr, de, ..." value="en">
+        </label>
+    </div>
+    <div>
+        <button id="startBtn" disabled>🎤 Start</button>
+        <button id="stopBtn" disabled>⏹️ Stop</button>
+    </div>
+    <div class="status" id="status">Loading model...</div>
+    <div id="transcript"></div>
+
+    <!-- Load the Whisper.cpp WebAssembly wrapper (provided by the demo site) -->
+    <!-- <script type="module" src="./libstream.js"></script> -->
+
+    <!-- Squint runtime -->
+    <!-- <script type="module" src="https://unpkg.com/squint-cljs@0.6.88/index.js"></script> -->
+
+    <script type="text/squint">
+        ;; Squint code for real‑time transcription using the stream.wasm API
+
+        (ns whisper-demo
+          (:require [squint.core :refer [<<<]]))
+
+        (enable-console-print!)
+        (js/console.log "Hello, world!" {:data 1})
+
+        (println "hola que tal")
+
+        ;; DOM elements
+        (def start-btn (js/document.getElementById "startBtn"))
+        (def stop-btn  (js/document.getElementById "stopBtn"))
+        (def model-select (js/document.getElementById "modelSelect"))
+        (def language-input (js/document.getElementById "language"))
+        (def status-div (js/document.getElementById "status"))
+        (def transcript-div (js/document.getElementById "transcript"))
+
+        ;; App state
+        (def recording? (atom false))
+        (def audio-context (atom nil))
+        (def media-stream (atom nil))
+        (def processor (atom nil))
+        (def poll-interval (atom nil))
+
+        ;; Append text to transcript area
+        (defn append-transcript [text]
+          (when (and text (not= "" text))
+            (let [new-line (js/document.createElement "div")]
+              (set! (.-innerText new-line) (str "> " text))
+              (.appendChild transcript-div new-line)
+              (set! (.-scrollTop transcript-div) (.-scrollHeight transcript-div)))))
+
+        ;; Update status message
+        (defn set-status [msg]
+          (set! (.-innerText status-div) msg))
+
+        ;; Polling function to get transcribed text from the Wasm module
+        (defn poll-transcription []
+          (when @recording?
+            (let [text (js/whisper_get_transcribed)]   ; from libstream.js
+              (when (and text (not= "" text))
+                (append-transcript text)))))
+
+        ;; Feed an audio chunk to the Wasm module
+        (defn feed-audio-chunk [index audio-float32]
+          (when @recording?
+            (js/whisper_set_audio index audio-float32)))   ; exported by libstream.js
+
+        ;; Convert AudioBuffer (from ScriptProcessor) to mono Float32Array
+        ;; Note: We assume the input buffer is already at 16kHz because we set up the AudioContext accordingly.
+        (defn audio-buffer->float32 [buffer]
+          (let [num-channels (.-numberOfChannels buffer)
+                channel-data (if (> num-channels 0)
+                               (.getChannelData buffer 0)
+                               (throw (js/Error "No audio channels")))]
+            (js/Float32Array.from channel-data)))
+
+        ;; Audio processing callback – called when new PCM data is available
+        (defn on-audio-process [event]
+          (when @recording?
+            (let [input-buffer (.-inputBuffer event)
+                  samples (audio-buffer->float32 input-buffer)
+                  ;; Use a simple increasing index. The Wasm module expects each chunk to have a sequential index.
+                  ;; We'll use the number of chunks sent so far.
+                  index (or (some-> @processor .-chunkIndex) 0)]
+              ;; Store next index on the processor object
+              (set! (.-chunkIndex @processor) (inc index))
+              (feed-audio-chunk index samples))))
+
+        ;; Setup AudioContext with the desired sample rate (16kHz) and capture microphone
+        (defn setup-audio []
+          (-> (js/navigator.mediaDevices.getUserMedia #js {:audio true})
+              (.then (fn [stream]
+                       (reset! media-stream stream)
+                       ;; Force 16kHz sample rate – not all browsers support exactly 16kHz, but AudioContext will use the closest.
+                       (let [ctx (js/AudioContext. #js {:sampleRate 16000})
+                             source (.createMediaStreamSource ctx stream)
+                             ;; ScriptProcessorNode (buffer size 4096, 1 input, 1 output)
+                             processor-node (.createScriptProcessor ctx 4096 1 1)]
+                         (reset! audio-context ctx)
+                         (reset! processor processor-node)
+                         (set! (.-onaudioprocess processor-node) on-audio-process)
+                         ;; Initialize chunk index on processor
+                         (set! (.-chunkIndex processor-node) 0)
+                         (.connect source processor-node)
+                         (.connect processor-node (.-destination ctx))
+                         (.resume ctx)
+                         (set-status "Recording...")
+                         (append-transcript "🎙️ Microphone active, streaming to Whisper.")))
+              (.catch (fn [err]
+                        (set-status (str "Microphone error: " err))
+                        (js/console.error "Mic error:" err))))))
+
+        ;; Initialize the Wasm model
+        (defn init-model []
+          (let [model (.-value model-select)
+                lang (.-value language-input)
+                ;; Build the model URL (the live demo serves models from the same origin)
+                model-url (str "https://ggml.ai/whisper.cpp/stream.wasm/" model ".ggmlv3.q5_0.bin")]
+            (set-status (str "Loading model " model "..."))
+            (js/whisper_init model-url (or lang ""))))
+
+        ;; Start recording and transcription
+        (defn start []
+          (when-not @recording?
+            (init-model)   ;; This spawns the inference thread. It may be async; we assume it returns quickly.
+            (setup-audio)
+            (reset! recording? true)
+            (set! (.-disabled start-btn) true)
+            (set! (.-disabled stop-btn) false)
+            ;; Start polling for transcribed text every 100ms
+            (reset! poll-interval (js/setInterval poll-transcription 100))))
+
+        ;; Stop everything and clean up
+        (defn stop []
+          (when @recording?
+            (reset! recording? false)
+            (when @poll-interval
+              (js/clearInterval @poll-interval)
+              (reset! poll-interval nil))
+            (when @processor
+              (try (.disconnect @processor) (catch js/Error _)))
+            (when @audio-context
+              (try (.close @audio-context) (catch js/Error _)))
+            (when @media-stream
+              (-> (.getTracks @media-stream) (.forEach (fn [t] (.stop t)))))
+            (reset! processor nil)
+            (reset! audio-context nil)
+            (reset! media-stream nil)
+            (set! (.-disabled start-btn) false)
+            (set! (.-disabled stop-btn) true)
+            (set-status "Stopped.")
+            (append-transcript "⏹️ Recording ended.")))
+
+        ;; Enable start button once the library is loaded
+        (defn on-lib-loaded []
+          (set! (.-disabled start-btn) false)
+          (set-status "Ready. Choose model and language, then click Start."))
+
+        ;; Wait for the wrapper library to load (libstream.js defines window.whisper_...)
+        (js/window.addEventListener "load"
+          (fn []
+            (js/setTimeout on-lib-loaded 100) ;; give library time to attach
+            (when (and (js/typeof js/whisper_init) (not= "undefined" (js/typeof js/whisper_init)))
+              (on-lib-loaded))))
+
+        ;; Attach button events
+        (.addEventListener start-btn "click" start)
+        (.addEventListener stop-btn  "click" stop)
+    </script>
+</body>
+</html>
